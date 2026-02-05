@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Prompt-Minton: Animated Edition</title>
+    <style>
+        body {
+            background-color: #1a1a2e;
+            color: #e94560;
+            font-family: 'Courier New', Courier, monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding-bottom: 20px;
+            overflow-y: auto;
+        }
+        h1 { margin: 10px 0; text-shadow: 0 0 10px #e94560; }
+        
+        #game-container { 
+            position: relative; 
+            border: 4px solid #16213e; 
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+        canvas { background: #0f3460; display: block; cursor: none; }
+        
+        /* UI STYLES */
+        .debug-bar { 
+            font-size: 14px; font-weight: bold; color: #ccc; 
+            margin-top: 5px; width: 800px; display: flex; 
+            justify-content: space-between; background: #16213e;
+            padding: 8px; border-radius: 4px; font-family: sans-serif;
+        }
+
+        #console-area {
+            width: 800px; margin-top: 15px; display: flex; 
+            flex-direction: column; gap: 10px;
+        }
+        
+        #log {
+            height: 120px; background: #0f3460; border: 1px solid #444;
+            padding: 10px; overflow-y: auto; font-size: 14px; color: #bbb;
+        }
+        
+        .user-input-row { display: flex; gap: 10px; height: 50px; }
+        
+        #prompt-input {
+            flex-grow: 1; padding: 0 15px; background: #1a1a2e;
+            border: 2px solid #00ff41; color: white;
+            font-family: 'Courier New', monospace; font-size: 18px; font-weight: bold;
+        }
+        
+        button {
+            padding: 0 30px; background: #e94560; color: white;
+            border: none; font-weight: bold; cursor: pointer;
+            font-family: 'Courier New', monospace; font-size: 16px;
+        }
+        button:hover { background: #c0392b; }
+
+        .system-msg { color: #2ecc71; margin-top: 4px; border-left: 3px solid #2ecc71; padding-left: 5px; }
+        .error-msg { color: #e74c3c; margin-top: 4px; border-left: 3px solid #e74c3c; padding-left: 5px; }
+    </style>
+</head>
+<body>
+
+    <h1>PROMPT-MINTON: ANIMATED</h1>
+    
+    <div id="game-container">
+        <canvas id="gameCanvas" width="800" height="450"></canvas>
+    </div>
+    
+    <div class="debug-bar">
+        <span id="debug-wind">WIND: ??</span>
+        <span id="debug-bounce">BOUNCE: ??</span>
+        <span id="debug-paddle">PADDLE: ??</span>
+        <span id="debug-grav">GRAVITY: ??</span>
+    </div>
+
+    <div id="console-area">
+        <div id="log">
+            <div>> SYSTEM ERROR: VISUAL SENSORS ACTIVE.</div>
+            <div>> DETECTED: Floor surface is Toxic Glue.</div>
+            <div>> DETECTED: Wind velocity is unstable.</div>
+            <div>> COMMAND: Fix the physics using natural language.</div>
+        </div>
+        <div class="user-input-row">
+            <input type="text" id="prompt-input" placeholder="Try 'Make floor rubber' or 'Stop wind'..." autocomplete="off">
+            <button onclick="processPrompt()">DEPLOY CODE</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. THE "LLM" LOGIC PARSER ---
+        function parsePrompt(text) {
+            text = text.toLowerCase();
+            let response = "Error: Unrecognized command.";
+            let success = false;
+
+            // PADDLE
+            if (text.includes("paddle") || text.includes("player")) {
+                if (text.includes("big") || text.includes("large") || text.includes("fix")) {
+                    game.pH = 100; response = "Code Update: Paddle size optimized."; success = true;
+                } else if (text.includes("small")) {
+                    game.pH = 30; response = "Code Update: Paddle shrunk."; success = true;
+                }
+            }
+            // WIND
+            else if (text.includes("wind")) {
+                if (text.includes("off") || text.includes("stop") || text.includes("zero")) {
+                    game.wind = 0; response = "Environment: Wind disabled."; success = true;
+                } else if (text.includes("left")) {
+                    game.wind = -0.2; response = "Environment: Wind set to WEST."; success = true;
+                } else if (text.includes("right")) {
+                    game.wind = 0.2; response = "Environment: Wind set to EAST."; success = true;
+                }
+            }
+            // NET
+            else if (text.includes("net")) {
+                if (text.includes("lower") || text.includes("fix") || text.includes("normal")) {
+                    game.netHeight = 100; response = "Structure: Net height normalized."; success = true;
+                }
+            }
+            // BOUNCE
+            else if (text.includes("bounce") || text.includes("floor")) {
+                if (text.includes("high") || text.includes("rubber")) {
+                    game.bounceFactor = -0.95; response = "Physics: High bounce enabled."; success = true;
+                } else if (text.includes("normal") || text.includes("fix")) {
+                    game.bounceFactor = -0.7; response = "Physics: Normal bounce enabled."; success = true;
+                } else if (text.includes("glue") || text.includes("sticky")) {
+                    game.bounceFactor = 0; response = "Physics: Floor is sticky (Glue)."; success = true;
+                }
+            }
+            // GRAVITY
+            else if (text.includes("gravity")) {
+                if (text.includes("fix") || text.includes("normal")) {
+                    game.gravity = 0.25; response = "Physics: Gravity normalized."; success = true;
+                }
+            }
+
+            return { msg: response, success: success };
+        }
+
+        // --- 2. GAME SETUP ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const logDiv = document.getElementById('log');
+
+        const game = {
+            // BROKEN DEFAULTS
+            wind: -0.2,         // Strong Wind
+            netHeight: 350,     
+            bounceFactor: 0,    // Glue Mode
+            gravity: 0.6,       
+            pH: 30,             
+            
+            // Standard
+            px: 50, py: 150, 
+            ax: 730, ay: 150,
+            bx: 400, by: 100,
+            bvx: 0, bvy: 0,
+            scoreP: 0, scoreA: 0,
+            isResetting: false,
+            
+            // NEW: Particle System for Wind
+            particles: [] 
+        };
+
+        // Initialize Wind Particles
+        for(let i=0; i<50; i++) {
+            game.particles.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                speed: Math.random() * 2 + 1,
+                size: Math.random() * 2 + 1
+            });
+        }
+
+        // --- 3. CONTROLS ---
+        canvas.addEventListener('mousemove', e => {
+            const rect = canvas.getBoundingClientRect();
+            game.py = e.clientY - rect.top - game.pH/2;
+            if (game.py < 0) game.py = 0;
+            if (game.py + game.pH > canvas.height) game.py = canvas.height - game.pH;
+        });
+        
+        document.getElementById('prompt-input').addEventListener("keypress", (e) => {
+            if (e.key === "Enter") processPrompt();
+        });
+
+        function processPrompt() {
+            const input = document.getElementById('prompt-input');
+            const result = parsePrompt(input.value);
+            
+            const entry = document.createElement('div');
+            entry.textContent = `> ${input.value}`;
+            entry.style.color = "white";
+            logDiv.appendChild(entry);
+            
+            const resp = document.createElement('div');
+            resp.textContent = result.msg;
+            resp.className = result.success ? "system-msg" : "error-msg";
+            logDiv.appendChild(resp);
+            
+            logDiv.scrollTop = logDiv.scrollHeight;
+            input.value = "";
+            updateDebug();
+        }
+
+        function updateDebug() {
+            document.getElementById('debug-wind').innerText = `WIND: ${game.wind}`;
+            document.getElementById('debug-bounce').innerText = `BOUNCE: ${game.bounceFactor}`;
+            document.getElementById('debug-paddle').innerText = `PADDLE: ${game.pH}px`;
+            document.getElementById('debug-grav').innerText = `GRAVITY: ${game.gravity}`;
+        }
+
+        function triggerReset() {
+            if(game.isResetting) return;
+            game.isResetting = true;
+            setTimeout(() => {
+                game.bx = canvas.width/2;
+                game.by = 50; 
+                game.bvx = 4 * (Math.random() > 0.5 ? 1 : -1); 
+                game.bvy = -2; 
+                game.isResetting = false;
+            }, 1000);
+        }
+
+        // --- 4. GAME LOOP ---
+        function update() {
+            // Update Wind Particles (Always running)
+            game.particles.forEach(p => {
+                p.x += game.wind * 15 * p.speed; // Move based on wind
+                
+                // Wrap around screen
+                if (p.x > canvas.width) p.x = 0;
+                if (p.x < 0) p.x = canvas.width;
+            });
+
+            if (game.isResetting) return;
+
+            // Physics
+            game.bvy += game.gravity;
+            game.bvx += game.wind;
+            game.bx += game.bvx;
+            game.by += game.bvy;
+
+            // AI
+            let target = game.by - 40;
+            if (game.ay < target) game.ay += 5;
+            if (game.ay > target) game.ay -= 5;
+            if(game.ay < 0) game.ay = 0;
+            if(game.ay + 80 > canvas.height) game.ay = canvas.height - 80;
+
+            // --- COLLISION ---
+
+            // FLOOR (Visual Logic for Stickiness)
+            if (game.by > canvas.height - 8) {
+                if (Math.abs(game.bvy) < 2 || game.bounceFactor === 0) { 
+                    triggerReset(); 
+                } else {
+                    game.bvy *= game.bounceFactor; 
+                    game.by = canvas.height - 8;
+                }
+            }
+            if (game.by < 8) { game.by = 8; game.bvy *= -0.5; }
+
+            // NET
+            let netTop = canvas.height - game.netHeight;
+            let netLeft = 398, netRight = 402;
+            if (game.by > netTop) { 
+                if (game.bx > netLeft - 8 && game.bx < netRight + 8) {
+                    game.bvx *= -1.5; 
+                    if(game.bx < 400) game.bx = netLeft - 9;
+                    else game.bx = netRight + 9;
+                }
+            }
+
+            // SCORE
+            if (game.bx < 0) { game.scoreA++; triggerReset(); }
+            if (game.bx > canvas.width) { game.scoreP++; triggerReset(); }
+
+            // PADDLE HITS
+            if (game.bx < game.px + 20 && game.bx > game.px && game.by > game.py && game.by < game.py + game.pH) {
+                game.bvx = Math.abs(game.bvx) + 2; game.bvy = -12; game.bx = game.px + 22; 
+            }
+            if (game.bx > game.ax && game.bx < game.ax + 20 && game.by > game.ay && game.by < game.ay + 80) {
+                game.bvx = -(Math.abs(game.bvx) + 2); game.bvy = -12; game.bx = game.ax - 2; 
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // --- ANIMATION 1: WIND PARTICLES ---
+            if (Math.abs(game.wind) > 0.01) {
+                ctx.fillStyle = "rgba(255, 255, 255, 0.2)";
+                game.particles.forEach(p => {
+                    ctx.fillRect(p.x, p.y, p.size * 5, p.size); // Draw lines
+                });
+            }
+
+            // --- ANIMATION 2: STICKY FLOOR (Glue) ---
+            if (game.bounceFactor === 0) {
+                // Draw Glowing Toxic Floor
+                let gradient = ctx.createLinearGradient(0, canvas.height-40, 0, canvas.height);
+                gradient.addColorStop(0, "rgba(50, 205, 50, 0)");
+                gradient.addColorStop(1, "rgba(50, 205, 50, 0.6)");
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, canvas.height-40, canvas.width, 40);
+                
+                // Add "Bubbles" text
+                ctx.fillStyle = "#00ff41";
+                ctx.font = "12px Courier";
+                for(let i=0; i<800; i+=100) ctx.fillText("o O o", i + (Date.now()/10)%50, canvas.height-10);
+            }
+
+            // NET
+            ctx.fillStyle = '#e94560';
+            ctx.fillRect(398, canvas.height - game.netHeight, 4, game.netHeight);
+
+            // PLAYERS
+            ctx.fillStyle = "#00ff41"; ctx.fillRect(game.px, game.py, 20, game.pH);
+            ctx.fillStyle = "#e94560"; ctx.fillRect(game.ax, game.ay, 20, 80);
+
+            // BIRD (With Squash effect if stuck)
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            
+            // Squash the ball if it's on the floor and glue is active
+            if (game.by >= canvas.height - 8 && game.bounceFactor === 0) {
+                ctx.ellipse(game.bx, game.by+2, 10, 5, 0, 0, Math.PI*2); // Squashed
+                ctx.fillStyle = "#aaffaa"; // Greenish tint
+            } else {
+                ctx.arc(game.bx, game.by, 8, 0, Math.PI*2);
+            }
+            ctx.fill();
+
+            // SCORE
+            ctx.font = "30px Courier New";
+            ctx.fillStyle = "white";
+            ctx.fillText(game.scoreP, 100, 50);
+            ctx.fillText(game.scoreA, 600, 50);
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        updateDebug();
+        loop();
+    </script>
+</body>
+</html>
